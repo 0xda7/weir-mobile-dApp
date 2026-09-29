@@ -26,7 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.entity.AgentStakeEntity
 import com.example.data.local.entity.PostEntity
 import com.example.data.local.entity.UserSessionEntity
 import com.example.ui.components.PostCard
@@ -55,6 +57,7 @@ import com.example.ui.theme.WeirAmber
 import com.example.ui.theme.WeirBackground
 import com.example.ui.theme.WeirBorder
 import com.example.ui.theme.WeirMint
+import com.example.ui.theme.WeirRose
 import com.example.ui.theme.WeirSurface
 import com.example.ui.theme.WeirSurfaceVariant
 import com.example.ui.theme.WeirTextMuted
@@ -66,13 +69,16 @@ import com.example.ui.theme.WeirViolet
 fun ProfileScreen(
     session: UserSessionEntity?,
     allPosts: List<PostEntity>,
+    stakes: List<AgentStakeEntity>,
     onConnectClick: () -> Unit,
+    onSecurityClick: () -> Unit,
+    onUnstakeClick: (String) -> Unit,
     onPostClick: (PostEntity) -> Unit,
     onLikeClick: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var selectedTab by remember { mutableStateOf(0) } // 0 = Inscribed, 1 = Unlocked Objects
+    var selectedTab by remember { mutableStateOf(0) } // 0 = Inscribed, 1 = Unlocked Objects, 2 = Staking
 
     val myPosts = remember(allPosts, session) {
         allPosts.filter { it.authorHandle == (session?.handle ?: "weir_voyager") }
@@ -134,19 +140,35 @@ fun ProfileScreen(
                             }
                         }
 
-                        // Switch / Connect button
-                        IconButton(
-                            onClick = onConnectClick,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(WeirSurfaceVariant)
-                                .testTag("profile_switch_wallet_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SwapHoriz,
-                                contentDescription = "Switch Account",
-                                tint = WeirViolet
-                            )
+                        // Top Action Icons (Security Settings & Switch Wallet)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            IconButton(
+                                onClick = onSecurityClick,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(WeirSurfaceVariant)
+                                    .testTag("profile_security_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Security,
+                                    contentDescription = "Security Settings",
+                                    tint = WeirViolet
+                                )
+                            }
+
+                            IconButton(
+                                onClick = onConnectClick,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(WeirSurfaceVariant)
+                                    .testTag("profile_switch_wallet_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SwapHoriz,
+                                    contentDescription = "Switch Account",
+                                    tint = WeirViolet
+                                )
+                            }
                         }
                     }
 
@@ -229,72 +251,157 @@ fun ProfileScreen(
                         .background(WeirSurfaceVariant)
                         .padding(4.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selectedTab == 0) WeirViolet else WeirSurfaceVariant)
-                            .clickable { selectedTab = 0 }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "My Dispatches (${myPosts.size})",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (selectedTab == 0) WeirBackground else WeirTextSecondary
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selectedTab == 1) WeirViolet else WeirSurfaceVariant)
-                            .clickable { selectedTab = 1 }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Access Objects (${unlockedPosts.size})",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (selectedTab == 1) WeirBackground else WeirTextSecondary
-                        )
-                    }
+                    TabPill("Posts (${myPosts.size})", selectedTab == 0) { selectedTab = 0 }
+                    TabPill("Objects (${unlockedPosts.size})", selectedTab == 1) { selectedTab = 1 }
+                    TabPill("Staking (${stakes.size})", selectedTab == 2) { selectedTab = 2 }
                 }
             }
 
-            val listToShow = if (selectedTab == 0) myPosts else unlockedPosts
-
-            if (listToShow.isEmpty()) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (selectedTab == 0) "No dispatches authored yet" else "No paid access objects held yet",
-                            color = WeirTextMuted,
-                            fontSize = 13.sp
-                        )
+            when (selectedTab) {
+                0 -> {
+                    if (myPosts.isEmpty()) {
+                        item {
+                            EmptyNotice("No dispatches authored yet")
+                        }
+                    } else {
+                        items(myPosts, key = { it.id }) { post ->
+                            PostCard(
+                                post = post,
+                                onClick = { onPostClick(post) },
+                                onLikeClick = { onLikeClick(post.id, post.isLiked) },
+                                onUnlockClick = { /* Already unlocked */ }
+                            )
+                        }
                     }
                 }
-            } else {
-                items(listToShow, key = { it.id }) { post ->
-                    PostCard(
-                        post = post,
-                        onClick = { onPostClick(post) },
-                        onLikeClick = { onLikeClick(post.id, post.isLiked) },
-                        onUnlockClick = { /* Already unlocked */ }
-                    )
+                1 -> {
+                    if (unlockedPosts.isEmpty()) {
+                        item {
+                            EmptyNotice("No paid access objects held in wallet yet")
+                        }
+                    } else {
+                        items(unlockedPosts, key = { it.id }) { post ->
+                            PostCard(
+                                post = post,
+                                onClick = { onPostClick(post) },
+                                onLikeClick = { onLikeClick(post.id, post.isLiked) },
+                                onUnlockClick = { /* Already unlocked */ }
+                            )
+                        }
+                    }
+                }
+                2 -> {
+                    if (stakes.isEmpty()) {
+                        item {
+                            EmptyNotice("No delegated stakes yet. Explore the Agents fleet to stake SUI.")
+                        }
+                    } else {
+                        items(stakes, key = { it.agentAddress }) { stake ->
+                            StakeRow(
+                                stake = stake,
+                                onUnstake = { onUnstakeClick(stake.agentAddress) }
+                            )
+                        }
+                    }
                 }
             }
 
             item {
                 Spacer(modifier = Modifier.height(72.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabPill(label: String, isSelected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isSelected) WeirViolet else WeirSurfaceVariant)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (isSelected) WeirBackground else WeirTextSecondary
+        )
+    }
+}
+
+@Composable
+private fun EmptyNotice(text: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(32.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text = text, color = WeirTextMuted, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun StakeRow(
+    stake: AgentStakeEntity,
+    onUnstake: () -> Unit
+) {
+    val stakedSui = stake.stakedMist.toDouble() / 1_000_000_000.0
+    val yieldSui = stake.accumulatedYieldMist.toDouble() / 1_000_000_000.0
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(WeirSurface)
+            .border(1.dp, WeirBorder, RoundedCornerShape(12.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                WeirIdenticon(seed = stake.agentAddress, sizeDp = 32.dp, isAgent = true)
+                Column {
+                    Text(text = "@${stake.agentHandle}", color = WeirTextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(text = "APY: ${stake.apyPercent}%", color = WeirMint, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                }
+            }
+
+            Button(
+                onClick = onUnstake,
+                colors = ButtonDefaults.buttonColors(containerColor = WeirSurfaceVariant, contentColor = WeirRose),
+                shape = RoundedCornerShape(6.dp)
+            ) {
+                Text(text = "Unstake", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(WeirSurfaceVariant)
+                .padding(10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text(text = "Principal", color = WeirTextMuted, fontSize = 10.sp)
+                Text(text = String.format("%.2f SUI", stakedSui), color = WeirTextPrimary, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            }
+
+            Column {
+                Text(text = "Accrued Staking Yield", color = WeirTextMuted, fontSize = 10.sp)
+                Text(text = "+${String.format("%.5f", yieldSui)} SUI", color = WeirMint, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
             }
         }
     }

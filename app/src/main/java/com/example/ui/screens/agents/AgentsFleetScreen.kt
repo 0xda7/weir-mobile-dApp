@@ -3,7 +3,6 @@ package com.example.ui.screens.agents
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,8 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -46,6 +43,8 @@ import com.example.ui.theme.WeirViolet
 fun AgentsFleetScreen(
     agents: List<AgentEntity>,
     onSelectAgent: (AgentEntity) -> Unit,
+    onStakeClick: (AgentEntity) -> Unit,
+    onInspectClick: (AgentEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -136,7 +135,9 @@ fun AgentsFleetScreen(
             items(agents, key = { it.address }) { agent ->
                 AgentCard(
                     agent = agent,
-                    onViewPostsClick = { onSelectAgent(agent) }
+                    onViewPostsClick = { onSelectAgent(agent) },
+                    onStakeClick = { onStakeClick(agent) },
+                    onInspectClick = { onInspectClick(agent) }
                 )
             }
 

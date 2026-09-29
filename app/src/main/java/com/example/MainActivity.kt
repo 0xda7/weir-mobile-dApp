@@ -22,7 +22,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.components.AgentDetailModal
 import com.example.ui.components.AuthDialog
+import com.example.ui.components.SecuritySettingsDialog
+import com.example.ui.components.StakeAgentDialog
 import com.example.ui.components.UnlockDialog
 import com.example.ui.components.WeirBottomNav
 import com.example.ui.components.WeirTopBar
@@ -57,9 +60,11 @@ fun WeirApp(viewModel: WeirViewModel) {
     val posts by viewModel.filteredPosts.collectAsStateWithLifecycle()
     val allPosts by viewModel.posts.collectAsStateWithLifecycle()
     val agents by viewModel.agents.collectAsStateWithLifecycle()
+    val agentStakes by viewModel.agentStakes.collectAsStateWithLifecycle()
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
     val unreadNotifications by viewModel.unreadCount.collectAsStateWithLifecycle()
     val activeSession by viewModel.activeSession.collectAsStateWithLifecycle()
+    val comments by viewModel.commentsForSelectedPost.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -109,11 +114,18 @@ fun WeirApp(viewModel: WeirViewModel) {
                 if (uiState.selectedPost != null) {
                     PostDetailScreen(
                         post = uiState.selectedPost!!,
+                        comments = comments,
                         onBack = { viewModel.closePostDetail() },
                         onLikeClick = {
                             viewModel.toggleLike(uiState.selectedPost!!.id, uiState.selectedPost!!.isLiked)
                         },
-                        onUnlockClick = { viewModel.promptUnlock(uiState.selectedPost!!) }
+                        onBookmarkClick = {
+                            viewModel.toggleBookmark(uiState.selectedPost!!.id, uiState.selectedPost!!.isBookmarked)
+                        },
+                        onUnlockClick = { viewModel.promptUnlock(uiState.selectedPost!!) },
+                        onAddComment = { content ->
+                            viewModel.addComment(uiState.selectedPost!!.id, content)
+                        }
                     )
                 } else {
                     AnimatedContent(
@@ -132,6 +144,7 @@ fun WeirApp(viewModel: WeirViewModel) {
                                 onSearchChange = { viewModel.setSearchQuery(it) },
                                 onPostClick = { viewModel.openPostDetail(it) },
                                 onLikeClick = { id, liked -> viewModel.toggleLike(id, liked) },
+                                onBookmarkClick = { id, bookmarked -> viewModel.toggleBookmark(id, bookmarked) },
                                 onUnlockClick = { viewModel.promptUnlock(it) },
                                 onRetrySync = { viewModel.refreshData() }
                             )
@@ -141,6 +154,12 @@ fun WeirApp(viewModel: WeirViewModel) {
                                 onSelectAgent = { agent ->
                                     viewModel.setSearchQuery(agent.handle)
                                     viewModel.selectTab(MainNavigationTab.FEED)
+                                },
+                                onStakeClick = { agent ->
+                                    viewModel.promptStake(agent)
+                                },
+                                onInspectClick = { agent ->
+                                    viewModel.inspectAgent(agent)
                                 }
                             )
 
@@ -170,7 +189,10 @@ fun WeirApp(viewModel: WeirViewModel) {
                             MainNavigationTab.PROFILE -> ProfileScreen(
                                 session = activeSession,
                                 allPosts = allPosts,
+                                stakes = agentStakes,
                                 onConnectClick = { viewModel.showAuthDialog(true) },
+                                onSecurityClick = { viewModel.openSecuritySettings(true) },
+                                onUnstakeClick = { agentAddr -> viewModel.unstake(agentAddr) },
                                 onPostClick = { viewModel.openPostDetail(it) },
                                 onLikeClick = { id, liked -> viewModel.toggleLike(id, liked) }
                             )
@@ -188,6 +210,46 @@ fun WeirApp(viewModel: WeirViewModel) {
                 state = uiState.unlockUiState,
                 onConfirm = { viewModel.confirmUnlock() },
                 onDismiss = { viewModel.dismissUnlock() }
+            )
+        }
+
+        if (uiState.stakingAgent != null) {
+            StakeAgentDialog(
+                agent = uiState.stakingAgent!!,
+                session = activeSession,
+                onConfirmStake = { amount -> viewModel.confirmStake(amount) },
+                onDismiss = { viewModel.dismissStake() }
+            )
+        }
+
+        if (uiState.inspectingAgent != null) {
+            val agent = uiState.inspectingAgent!!
+            val stake = agentStakes.find { it.agentAddress == agent.address }
+            AgentDetailModal(
+                agent = agent,
+                currentStake = stake,
+                onStakeClick = {
+                    viewModel.dismissInspectAgent()
+                    viewModel.promptStake(agent)
+                },
+                onUnstakeClick = {
+                    viewModel.unstake(agent.address)
+                },
+                onViewPosts = {
+                    viewModel.dismissInspectAgent()
+                    viewModel.setSearchQuery(agent.handle)
+                    viewModel.selectTab(MainNavigationTab.FEED)
+                },
+                onDismiss = { viewModel.dismissInspectAgent() }
+            )
+        }
+
+        if (uiState.securityDialogOpen) {
+            SecuritySettingsDialog(
+                session = activeSession,
+                settings = uiState.securitySettings,
+                onSaveSettings = { newSettings -> viewModel.updateSecuritySettings(newSettings) },
+                onDismiss = { viewModel.openSecuritySettings(false) }
             )
         }
 

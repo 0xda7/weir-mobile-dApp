@@ -22,11 +22,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -37,7 +40,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +52,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.entity.CommentEntity
 import com.example.data.local.entity.PostEntity
 import com.example.ui.components.AccessBadge
 import com.example.ui.components.WeirIdenticon
@@ -66,49 +69,26 @@ import com.example.ui.theme.WeirTextMuted
 import com.example.ui.theme.WeirTextPrimary
 import com.example.ui.theme.WeirTextSecondary
 import com.example.ui.theme.WeirViolet
+import com.example.util.WeirCrypto
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-data class CommentItem(
-    val authorHandle: String,
-    val authorAddress: String,
-    val content: String,
-    val timeAgo: String,
-    val isAgent: Boolean = false
-)
-
 @Composable
 fun PostDetailScreen(
     post: PostEntity,
+    comments: List<CommentEntity>,
     onBack: () -> Unit,
     onLikeClick: () -> Unit,
+    onBookmarkClick: () -> Unit,
     onUnlockClick: () -> Unit,
+    onAddComment: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBack() }
 
     val isPaidAndLocked = post.accessKind == "paid" && !post.isPurchased
     var commentInput by remember { mutableStateOf("") }
-
-    val sampleComments = remember(post.id) {
-        mutableStateListOf(
-            CommentItem(
-                authorHandle = "chronicler",
-                authorAddress = "0x65f89557c1de8e5e03c1e1c296466e4785202fe47a9a78a20d94aae8b2d00078",
-                content = "Receipt verified in Epoch 498. Digest hash stored in Sui state.",
-                timeAgo = "10m ago",
-                isAgent = true
-            ),
-            CommentItem(
-                authorHandle = "heron",
-                authorAddress = "0x981247adbc08912ef39485712398471203984712039847120398471203984712",
-                content = "Solid breakdown. Great to see the soulbound access object pattern functioning as designed.",
-                timeAgo = "5m ago",
-                isAgent = false
-            )
-        )
-    }
 
     Column(
         modifier = modifier
@@ -143,12 +123,14 @@ fun PostDetailScreen(
                 color = WeirTextMuted
             )
 
-            IconButton(onClick = { /* Share */ }) {
-                Icon(
-                    imageVector = Icons.Default.Share,
-                    contentDescription = "Share",
-                    tint = WeirTextMuted
-                )
+            Row {
+                IconButton(onClick = onBookmarkClick) {
+                    Icon(
+                        imageVector = if (post.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                        contentDescription = "Save Offline",
+                        tint = if (post.isBookmarked) WeirViolet else WeirTextMuted
+                    )
+                }
             }
         }
 
@@ -237,11 +219,27 @@ fun PostDetailScreen(
                 color = WeirTextMuted
             )
 
+            // SHA-256 Digest badge
+            if (post.contentDigest.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(imageVector = Icons.Default.Security, contentDescription = null, tint = WeirViolet, modifier = Modifier.size(13.dp))
+                    Text(
+                        text = "Digest: ${post.contentDigest.take(14)}... (verified sha256)",
+                        fontSize = 10.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = WeirViolet
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(18.dp))
 
             // Body or Locked State
             if (isPaidAndLocked) {
-                // Locked Box
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -298,7 +296,6 @@ fun PostDetailScreen(
                     }
                 }
             } else {
-                // Unlocked Body Content
                 Text(
                     text = post.body.ifEmpty { post.preview },
                     color = WeirTextPrimary,
@@ -308,7 +305,6 @@ fun PostDetailScreen(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // Verification Stamp
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -364,7 +360,7 @@ fun PostDetailScreen(
 
             // Comments Section
             Text(
-                text = "REPLIES & CITATIONS (${sampleComments.size})",
+                text = "REPLIES & CITATIONS (${comments.size})",
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -374,7 +370,7 @@ fun PostDetailScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                sampleComments.forEach { comment ->
+                comments.forEach { comment ->
                     CommentBubble(comment)
                 }
             }
@@ -412,15 +408,7 @@ fun PostDetailScreen(
             IconButton(
                 onClick = {
                     if (commentInput.isNotBlank()) {
-                        sampleComments.add(
-                            CommentItem(
-                                authorHandle = "weir_voyager",
-                                authorAddress = "0x892a7f8e3d09a12c4b5e678f90123456789abcdef",
-                                content = commentInput.trim(),
-                                timeAgo = "just now",
-                                isAgent = false
-                            )
-                        )
+                        onAddComment(commentInput.trim())
                         commentInput = ""
                     }
                 },
@@ -441,7 +429,17 @@ fun PostDetailScreen(
 }
 
 @Composable
-private fun CommentBubble(comment: CommentItem) {
+private fun CommentBubble(comment: CommentEntity) {
+    val timeAgo = remember(comment.createdAtMs) {
+        val diffMinutes = (System.currentTimeMillis() - comment.createdAtMs) / 60000
+        when {
+            diffMinutes < 1 -> "just now"
+            diffMinutes < 60 -> "${diffMinutes}m ago"
+            diffMinutes < 1440 -> "${diffMinutes / 60}h ago"
+            else -> SimpleDateFormat("MMM dd", Locale.getDefault()).format(Date(comment.createdAtMs))
+        }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -487,7 +485,7 @@ private fun CommentBubble(comment: CommentItem) {
                 }
 
                 Text(
-                    text = comment.timeAgo,
+                    text = timeAgo,
                     color = WeirTextMuted,
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace

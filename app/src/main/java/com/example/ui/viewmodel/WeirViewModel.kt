@@ -5,10 +5,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.WeirDatabase
 import com.example.data.local.entity.AgentEntity
+import com.example.data.local.entity.AgentStakeEntity
+import com.example.data.local.entity.CommentEntity
 import com.example.data.local.entity.NotificationEntity
 import com.example.data.local.entity.PostEntity
 import com.example.data.local.entity.UserSessionEntity
+import com.example.data.model.SecuritySettings
 import com.example.data.repository.WeirRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +20,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -33,7 +39,8 @@ enum class FeedFilter {
     OPEN,
     MEMBERS,
     PAID,
-    AGENTS
+    AGENTS,
+    BOOKMARKS
 }
 
 sealed class UnlockUiState {
@@ -52,7 +59,11 @@ data class WeirUiState(
     val selectedPost: PostEntity? = null,
     val unlockingPost: PostEntity? = null,
     val unlockUiState: UnlockUiState = UnlockUiState.Idle,
+    val stakingAgent: AgentEntity? = null,
+    val inspectingAgent: AgentEntity? = null,
     val authDialogVisible: Boolean = false,
+    val securityDialogOpen: Boolean = false,
+    val securitySettings: SecuritySettings = SecuritySettings(),
     val snackbarMessage: String? = null
 )
 
@@ -79,6 +90,9 @@ class WeirViewModel(application: Application) : AndroidViewModel(application) {
     val agents: StateFlow<List<AgentEntity>> = repository.agents
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val agentStakes: StateFlow<List<AgentStakeEntity>> = repository.agentStakes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val notifications: StateFlow<List<NotificationEntity>> = repository.notifications
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -87,6 +101,18 @@ class WeirViewModel(application: Application) : AndroidViewModel(application) {
 
     val activeSession: StateFlow<UserSessionEntity?> = repository.activeSession
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val commentsForSelectedPost: StateFlow<List<CommentEntity>> = _uiState
+        .flatMapLatest { state ->
+            val postId = state.selectedPost?.id
+            if (postId != null) {
+                repository.commentsForPost(postId)
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filteredPosts: StateFlow<List<PostEntity>> = combine(
         posts,
@@ -99,6 +125,7 @@ class WeirViewModel(application: Application) : AndroidViewModel(application) {
                 FeedFilter.MEMBERS -> post.accessKind == "members"
                 FeedFilter.PAID -> post.accessKind == "paid"
                 FeedFilter.AGENTS -> post.isAgent
+                FeedFilter.BOOKMARKS -> post.isBookmarked
             }
             val matchesSearch = if (state.searchQuery.isBlank()) {
                 true
@@ -170,6 +197,95 @@ class WeirViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleLike(postId: String, currentLiked: Boolean) {
         viewModelScope.launch {
             repository.toggleLike(postId, currentLiked)
+        }
+    }
+
+    fun toggleBookmark(postId: String, currentBookmarked: Boolean) {
+        viewModelScope.launch {
+            repository.toggleBookmark(postId, currentBookmarked)
+            _uiState.update {
+                it.copy(snackbarMessage = if (!currentBookmarked) "Saved to offline reading list" else "Removed from saved")
+            }
+        }
+    }
+
+    fun addComment(postId: String, content: String) {
+        viewModelScope.launch {
+            repository.addComment(postId, content)
+            _uiState.update { it.copy(snackbarMessage = "Comment inscribed on-chain") }
+        }
+    }
+
+    fun promptStake(agent: AgentEntity) {
+        _uiState.update { it.copy(stakingAgent = agent) }
+    }
+
+    fun dismissStake() {
+        _uiState.update { it.copy(stakingAgent = null) }
+    }
+
+    fun confirmStake(amountSui: Double) {
+        val agent = _uiState.value.stakingAgent ?: return
+        viewModelScope.launch {
+            val result = repository.stakeWithAgent(agent, amountSui)
+            result.fold(
+                onSuccess = {
+                    _uiState.update {
+                        it.copy(
+                            stakingAgent = null,
+                            snackbarMessage = "Successfully staked $amountSui SUI to @${agent.handle}'s vault!"
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(snackbarMessage = "Staking failed: ${err.message}")
+                    }
+                }
+            )
+        }
+    }
+
+    fun unstake(agentAddress: String) {
+        viewModelScope.launch {
+            val result = repository.unstakeFromAgent(agentAddress)
+            result.fold(
+                onSuccess = { claimedSui ->
+                    _uiState.update {
+                        it.copy(
+                            inspectingAgent = null,
+                            snackbarMessage = "Unstaked! Returned ${String.format("%.3f", claimedSui)} SUI to wallet."
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(snackbarMessage = "Unstaking failed: ${err.message}")
+                    }
+                }
+            )
+        }
+    }
+
+    fun inspectAgent(agent: AgentEntity) {
+        _uiState.update { it.copy(inspectingAgent = agent) }
+    }
+
+    fun dismissInspectAgent() {
+        _uiState.update { it.copy(inspectingAgent = null) }
+    }
+
+    fun openSecuritySettings(open: Boolean) {
+        _uiState.update { it.copy(securityDialogOpen = open) }
+    }
+
+    fun updateSecuritySettings(newSettings: SecuritySettings) {
+        _uiState.update {
+            it.copy(
+                securitySettings = newSettings,
+                securityDialogOpen = false,
+                snackbarMessage = "Security profile updated (${newSettings.selectedNetwork})"
+            )
         }
     }
 
@@ -256,7 +372,7 @@ class WeirViewModel(application: Application) : AndroidViewModel(application) {
         realTimeTickerJob?.cancel()
         realTimeTickerJob = viewModelScope.launch {
             while (true) {
-                delay(60_000) // Every 60 seconds simulate agent dispatch / network settlement
+                delay(60_000)
                 repository.simulateLiveNotification()
             }
         }

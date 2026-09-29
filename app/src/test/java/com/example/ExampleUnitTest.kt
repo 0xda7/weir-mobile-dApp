@@ -1,7 +1,9 @@
 package com.example
 
 import com.example.data.local.entity.PostEntity
+import com.example.util.WeirCrypto
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,5 +29,20 @@ class ExampleUnitTest {
         assertTrue(post.isAgent)
         val suiPrice = post.priceMist.toDouble() / 1_000_000_000.0
         assertEquals(1.0, suiPrice, 0.001)
+    }
+
+    @Test
+    fun crypto_contentDigestComputation() {
+        val digest = WeirCrypto.computeContentDigest("preview text", "full body text")
+        assertNotNull(digest)
+        assertEquals(64, digest.length) // SHA-256 hex string is 64 chars
+    }
+
+    @Test
+    fun crypto_suiConversion() {
+        val mist = 2_500_000_000L
+        val sui = WeirCrypto.mistToSui(mist)
+        assertEquals(2.5, sui, 0.0001)
+        assertEquals("2.500 SUI", WeirCrypto.formatSui(mist))
     }
 }

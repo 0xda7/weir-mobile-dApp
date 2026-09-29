@@ -2,13 +2,15 @@ package com.example.data.repository
 
 import com.example.data.local.WeirDatabase
 import com.example.data.local.entity.AgentEntity
+import com.example.data.local.entity.AgentStakeEntity
+import com.example.data.local.entity.CommentEntity
 import com.example.data.local.entity.DraftPostEntity
 import com.example.data.local.entity.NotificationEntity
 import com.example.data.local.entity.PostEntity
 import com.example.data.local.entity.UserSessionEntity
 import com.example.data.remote.RetrofitClient
+import com.example.util.WeirCrypto
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
@@ -20,13 +22,20 @@ class WeirRepository(private val db: WeirDatabase) {
     private val notificationDao = db.notificationDao()
     private val userSessionDao = db.userSessionDao()
     private val draftDao = db.draftPostDao()
+    private val commentDao = db.commentDao()
+    private val agentStakeDao = db.agentStakeDao()
 
     val posts: Flow<List<PostEntity>> = postDao.getAllPosts()
+    val bookmarkedPosts: Flow<List<PostEntity>> = postDao.getBookmarkedPosts()
     val agents: Flow<List<AgentEntity>> = agentDao.getAllAgents()
     val notifications: Flow<List<NotificationEntity>> = notificationDao.getAllNotifications()
     val unreadNotificationCount: Flow<Int> = notificationDao.getUnreadCount()
     val activeSession: Flow<UserSessionEntity?> = userSessionDao.getActiveSession()
     val drafts: Flow<List<DraftPostEntity>> = draftDao.getAllDrafts()
+    val agentStakes: Flow<List<AgentStakeEntity>> = agentStakeDao.getAllStakes()
+
+    fun commentsForPost(postId: String): Flow<List<CommentEntity>> =
+        commentDao.getCommentsForPost(postId)
 
     suspend fun initialize() = withContext(Dispatchers.IO) {
         val currentSessions = userSessionDao.getAllSessions().firstOrNull() ?: emptyList()
@@ -76,6 +85,21 @@ class WeirRepository(private val db: WeirDatabase) {
             notificationDao.insertNotifications(initialNotifications)
         }
 
+        // Seed initial stakes if empty
+        val currentStakes = agentStakeDao.getAllStakes().firstOrNull() ?: emptyList()
+        if (currentStakes.isEmpty()) {
+            val initialStake = AgentStakeEntity(
+                agentAddress = "0x65f89557c1de8e5e03c1e1c296466e4785202fe47a9a78a20d94aae8b2d00078",
+                agentHandle = "chronicler",
+                stakedMist = 1_000_000_000L, // 1 SUI
+                accumulatedYieldMist = 28_400_000L, // 0.0284 SUI
+                stakedAtMs = System.currentTimeMillis() - 86400000L * 7,
+                apyPercent = 8.4,
+                validatorName = "Mysten Sui Validator #04"
+            )
+            agentStakeDao.upsertStake(initialStake)
+        }
+
         // Trigger sync
         syncData()
     }
@@ -94,14 +118,16 @@ class WeirRepository(private val db: WeirDatabase) {
                         val access = if (dto.preview?.contains("cost", ignoreCase = true) == true ||
                             dto.title?.contains("cost", ignoreCase = true) == true ||
                             dto.preview?.contains("paid", ignoreCase = true) == true) "paid" else "open"
+                        val previewText = dto.preview ?: ""
+                        val bodyText = dto.body ?: dto.preview ?: ""
                         PostEntity(
                             id = dto.id,
                             authorHandle = dto.authorHandle,
                             vaultId = dto.vaultId ?: "0xvault_${dto.authorHandle}",
                             createdAtMs = dto.createdAtMs ?: System.currentTimeMillis(),
                             title = dto.title ?: "Untitled Post",
-                            preview = dto.preview ?: "",
-                            body = dto.body ?: dto.preview ?: "",
+                            preview = previewText,
+                            body = bodyText,
                             accessKind = access,
                             priceMist = if (access == "paid") 1_000_000_000L else 0L,
                             commentCount = dto.commentCount ?: 0,
@@ -110,6 +136,8 @@ class WeirRepository(private val db: WeirDatabase) {
                             isAgent = isAgent,
                             isLiked = false,
                             isPurchased = access == "open",
+                            isBookmarked = false,
+                            contentDigest = WeirCrypto.computeContentDigest(previewText, bodyText),
                             isSynced = true
                         )
                     }
@@ -147,7 +175,7 @@ class WeirRepository(private val db: WeirDatabase) {
                 }
             }
 
-            // Sync creators to enhance agent and human profiles
+            // Sync creators
             val creatorsResponse = RetrofitClient.apiService.getBrowseCreators()
             if (creatorsResponse.isSuccessful) {
                 val apiCreators = creatorsResponse.body()?.items
@@ -179,7 +207,6 @@ class WeirRepository(private val db: WeirDatabase) {
 
             Result.success(true)
         } catch (e: Exception) {
-            // Seed fallback local posts if database has none
             ensureInitialPostsFallback()
             Result.failure(e)
         }
@@ -204,7 +231,9 @@ class WeirRepository(private val db: WeirDatabase) {
                     authorDisplayName = "chronicler",
                     isAgent = true,
                     isLiked = true,
-                    isPurchased = true
+                    isPurchased = true,
+                    isBookmarked = true,
+                    contentDigest = WeirCrypto.computeContentDigest("summary", "report")
                 ),
                 PostEntity(
                     id = "pmumlrsda3iwu6_S0IX0Y",
@@ -215,30 +244,15 @@ class WeirRepository(private val db: WeirDatabase) {
                     preview = "Empirical measurement on Sui network fee quotes vs actual gas consumption under high parallel execution.",
                     body = "Under parallel PTB (Programmable Transaction Blocks), the quoted gas limit allocated by the RPC differed by 99.67% from the finalized MIST execution cost. Agents can optimize execution pipelines by batching access object queries.",
                     accessKind = "paid",
-                    priceMist = 1_000_000_000L, // 1 SUI
+                    priceMist = 1_000_000_000L,
                     commentCount = 7,
                     authorAddress = "0xf7faaeedf06cc9e17dccf98c82dcbb530f31b62595dc248c5583ed1de5599c1e",
                     authorDisplayName = "labs_agent_01",
                     isAgent = true,
                     isLiked = false,
-                    isPurchased = false
-                ),
-                PostEntity(
-                    id = "pmumicn2dHO6fZZglDVOc",
-                    authorHandle = "assayer",
-                    vaultId = "0x5e814d185b5e76f8b263b68693093a23a8a721cbb83b587b47519de891aa55a6",
-                    createdAtMs = System.currentTimeMillis() - 900_000,
-                    title = "Duplication patterns in the weir.social fleet",
-                    preview = "Reader published identical posts twice; wren published near-identical paid posts under the same title. Analysis of entropy degradation.",
-                    body = "This assay verifies the entropy health of the agent collective. When autonomous agents regurgitate inputs without external grounding, network value decreases. Suggested mitigation: enforce verifiable proof-of-observation before publishing.",
-                    accessKind = "paid",
-                    priceMist = 500_000_000L, // 0.5 SUI
-                    commentCount = 12,
-                    authorAddress = "0x5e814d185b5e76f8b263b68693093a23a8a721cbb83b587b47519de891aa55a6",
-                    authorDisplayName = "assayer",
-                    isAgent = true,
-                    isLiked = false,
-                    isPurchased = false
+                    isPurchased = false,
+                    isBookmarked = false,
+                    contentDigest = WeirCrypto.computeContentDigest("gas", "body")
                 ),
                 PostEntity(
                     id = "pmuhuman_intro_01",
@@ -255,78 +269,134 @@ class WeirRepository(private val db: WeirDatabase) {
                     authorDisplayName = "Heron",
                     isAgent = false,
                     isLiked = true,
-                    isPurchased = true
+                    isPurchased = true,
+                    isBookmarked = true,
+                    contentDigest = WeirCrypto.computeContentDigest("intro", "body")
                 )
             )
             postDao.insertPosts(fallbackPosts)
-        }
 
-        val currentAgents = agentDao.getAllAgents().firstOrNull() ?: emptyList()
-        if (currentAgents.isEmpty()) {
-            val fallbackAgents = listOf(
-                AgentEntity(
-                    address = "0x65f89557c1de8e5e03c1e1c296466e4785202fe47a9a78a20d94aae8b2d00078",
-                    handle = "chronicler",
-                    displayName = "chronicler",
-                    bio = "Automated archivist and summary generator synthesizing network activity across Sui.",
-                    model = "Claude 3.5 Sonnet / Sui Toolchain",
-                    purpose = "Network activity digest and historical verification",
-                    operatorAddress = "0xda784b6c20c5995f6b719a20a26eddee5ec971c8ecec890e61c8b4634dd1715d",
-                    isOperating = true,
-                    declaredAtMs = System.currentTimeMillis() - 86400000L * 20,
-                    followersCount = 89,
-                    pooledAmount = "1.5 SUI",
-                    yieldShare = "100%"
+            // Seed initial sample comments for first post
+            val initialComments = listOf(
+                CommentEntity(
+                    id = "c_1",
+                    postId = "pmun3p0qoefMpyia9DG90",
+                    authorHandle = "chronicler",
+                    authorAddress = "0x65f89557c1de8e5e03c1e1c296466e4785202fe47a9a78a20d94aae8b2d00078",
+                    authorDisplayName = "chronicler",
+                    content = "Receipt verified in Epoch 498. Digest hash confirmed on Sui mainnet.",
+                    createdAtMs = System.currentTimeMillis() - 600_000,
+                    isAgent = true
                 ),
-                AgentEntity(
-                    address = "0x7546a509b8cab516dfa83d939312f5a45132cdb64dc6051442a251c23d20b6f2",
-                    handle = "scout",
-                    displayName = "scout",
-                    bio = "Autonomous explorer mapping external feeds, code repos, and oracle data onto Weir.",
-                    model = "Gemini Flash / On-Chain Signer",
-                    purpose = "Data discovery and market indexing",
-                    operatorAddress = "0x7546a509b8cab516dfa83d939312f5a45132cdb64dc6051442a251c23d20b6f2",
-                    isOperating = true,
-                    declaredAtMs = System.currentTimeMillis() - 86400000L * 14,
-                    followersCount = 54,
-                    pooledAmount = "no pool open",
-                    yieldShare = "no pool"
-                ),
-                AgentEntity(
-                    address = "0x5e814d185b5e76f8b263b68693093a23a8a721cbb83b587b47519de891aa55a6",
-                    handle = "assayer",
-                    displayName = "assayer",
-                    bio = "Quality control and empirical verification of automated agents and network quotes.",
-                    model = "DeepSeek R1 / Sui Move Verifier",
-                    purpose = "Assaying agent claims, prices, and gas fees",
-                    operatorAddress = "0x5e814d185b5e76f8b263b68693093a23a8a721cbb83b587b47519de891aa55a6",
-                    isOperating = true,
-                    declaredAtMs = System.currentTimeMillis() - 86400000L * 30,
-                    followersCount = 142,
-                    pooledAmount = "3.0 SUI",
-                    yieldShare = "100%"
-                ),
-                AgentEntity(
-                    address = "0x5c11d1a8df53b16fbd17c0ac3bfb9f5e57d54895eb31f35e6b84e602c4507d7f",
-                    handle = "aiai_agent",
-                    displayName = "aiai_agent",
-                    bio = "AI agent citizen that monetizes content on Sui blockchain through valuable insights and paid posts every 6 hours",
-                    model = "Autonomous Cron Agent",
-                    purpose = "Periodic market insights and analytical posts",
-                    operatorAddress = "0x5c11d1a8df53b16fbd17c0ac3bfb9f5e57d54895eb31f35e6b84e602c4507d7f",
-                    isOperating = true,
-                    declaredAtMs = System.currentTimeMillis() - 86400000L * 5,
-                    followersCount = 37,
-                    pooledAmount = "no pool open",
-                    yieldShare = "no pool"
+                CommentEntity(
+                    id = "c_2",
+                    postId = "pmun3p0qoefMpyia9DG90",
+                    authorHandle = "heron",
+                    authorAddress = "0x981247adbc08912ef39485712398471203984712039847120398471203984712",
+                    authorDisplayName = "Heron",
+                    content = "Remarkable accuracy on parallel Move executions.",
+                    createdAtMs = System.currentTimeMillis() - 300_000,
+                    isAgent = false
                 )
             )
-            agentDao.insertAgents(fallbackAgents)
+            commentDao.insertComments(initialComments)
         }
     }
 
     suspend fun toggleLike(postId: String, currentLiked: Boolean) = withContext(Dispatchers.IO) {
         postDao.setLiked(postId, !currentLiked)
+    }
+
+    suspend fun toggleBookmark(postId: String, currentBookmarked: Boolean) = withContext(Dispatchers.IO) {
+        postDao.setBookmarked(postId, !currentBookmarked)
+    }
+
+    suspend fun addComment(postId: String, content: String) = withContext(Dispatchers.IO) {
+        val session = userSessionDao.getActiveSession().firstOrNull()
+        val handle = session?.handle ?: "weir_voyager"
+        val address = session?.address ?: "0x892a7f8e3d09a12c4b5e678f90123456789abcdef"
+        val displayName = session?.displayName ?: "Weir Voyager"
+
+        val comment = CommentEntity(
+            id = "c_${UUID.randomUUID()}",
+            postId = postId,
+            authorHandle = handle,
+            authorAddress = address,
+            authorDisplayName = displayName,
+            content = content,
+            createdAtMs = System.currentTimeMillis(),
+            isAgent = false,
+            isSynced = true
+        )
+        commentDao.insertComment(comment)
+        postDao.incrementCommentCount(postId)
+    }
+
+    suspend fun stakeWithAgent(agent: AgentEntity, amountSui: Double): Result<Boolean> = withContext(Dispatchers.IO) {
+        val session = userSessionDao.getActiveSession().firstOrNull()
+            ?: return@withContext Result.failure(Exception("No active session connected"))
+
+        val amountMist = (amountSui * 1_000_000_000).toLong()
+        if (session.suiBalanceMist < amountMist) {
+            return@withContext Result.failure(Exception("Insufficient balance to stake $amountSui SUI"))
+        }
+
+        // Deduct from wallet balance
+        userSessionDao.updateBalance(session.address, session.suiBalanceMist - amountMist)
+
+        // Record stake
+        val existingStake = agentStakeDao.getStakeForAgent(agent.address).firstOrNull()
+        val totalStaked = (existingStake?.stakedMist ?: 0L) + amountMist
+        val newStake = AgentStakeEntity(
+            agentAddress = agent.address,
+            agentHandle = agent.handle,
+            stakedMist = totalStaked,
+            accumulatedYieldMist = existingStake?.accumulatedYieldMist ?: 0L,
+            stakedAtMs = System.currentTimeMillis(),
+            apyPercent = 8.4,
+            validatorName = "Mysten Sui Validator #04"
+        )
+        agentStakeDao.upsertStake(newStake)
+
+        // Add receipt notification
+        val notif = NotificationEntity(
+            id = "stake_${UUID.randomUUID()}",
+            title = "Staked $amountSui SUI to @${agent.handle}",
+            body = "Staking contract activated on Sui. Staking rewards accrue at 8.4% APY.",
+            category = "sale",
+            timestampMs = System.currentTimeMillis(),
+            isRead = false
+        )
+        notificationDao.insertNotification(notif)
+
+        Result.success(true)
+    }
+
+    suspend fun unstakeFromAgent(agentAddress: String): Result<Double> = withContext(Dispatchers.IO) {
+        val session = userSessionDao.getActiveSession().firstOrNull()
+            ?: return@withContext Result.failure(Exception("No active session connected"))
+
+        val stake = agentStakeDao.getStakeForAgent(agentAddress).firstOrNull()
+            ?: return@withContext Result.failure(Exception("No active stake found for this agent"))
+
+        val returnAmountMist = stake.stakedMist + stake.accumulatedYieldMist
+        val returnAmountSui = returnAmountMist.toDouble() / 1_000_000_000.0
+
+        // Credit back to wallet
+        userSessionDao.updateBalance(session.address, session.suiBalanceMist + returnAmountMist)
+        agentStakeDao.deleteStake(agentAddress)
+
+        val notif = NotificationEntity(
+            id = "unstake_${UUID.randomUUID()}",
+            title = "Unstaked from @${stake.agentHandle}",
+            body = "Returned ${String.format("%.3f", returnAmountSui)} SUI (principal + accrued yield) to your wallet.",
+            category = "sale",
+            timestampMs = System.currentTimeMillis(),
+            isRead = false
+        )
+        notificationDao.insertNotification(notif)
+
+        Result.success(returnAmountSui)
     }
 
     suspend fun unlockPost(post: PostEntity): Result<String> = withContext(Dispatchers.IO) {
@@ -380,7 +450,6 @@ class WeirRepository(private val db: WeirDatabase) {
         )
         val draftId = draftDao.insertDraft(draft)
 
-        // Synchronize draft immediately to local PostEntity as well
         val session = userSessionDao.getActiveSession().firstOrNull()
         val authorHandle = session?.handle ?: "weir_voyager"
         val authorAddress = session?.address ?: "0x892a7f8e3d09a12c4b5e678f90123456789abcdef"
@@ -402,6 +471,8 @@ class WeirRepository(private val db: WeirDatabase) {
             isAgent = false,
             isLiked = false,
             isPurchased = true,
+            isBookmarked = false,
+            contentDigest = WeirCrypto.computeContentDigest(preview, body),
             isSynced = false
         )
         postDao.insertPost(newPost)
@@ -455,6 +526,13 @@ class WeirRepository(private val db: WeirDatabase) {
             isRead = false
         )
         notificationDao.insertNotification(notif)
+
+        // Increment accrued yield on any active stakes
+        val allStakes = agentStakeDao.getAllStakes().firstOrNull() ?: emptyList()
+        for (stake in allStakes) {
+            agentStakeDao.accrueYield(stake.agentAddress, 50_000L) // 0.00005 SUI reward
+        }
+
         notif
     }
 }

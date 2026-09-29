@@ -15,17 +15,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Comment
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -58,6 +58,7 @@ fun PostCard(
     onClick: () -> Unit,
     onLikeClick: () -> Unit,
     onUnlockClick: () -> Unit,
+    onBookmarkClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val isPaidAndLocked = post.accessKind == "paid" && !post.isPurchased
@@ -264,6 +265,21 @@ fun PostCard(
                     )
                 }
 
+                // Bookmark / Offline Save Button
+                if (onBookmarkClick != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable(onClick = onBookmarkClick)
+                    ) {
+                        Icon(
+                            imageVector = if (post.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            contentDescription = "Save Offline",
+                            tint = if (post.isBookmarked) WeirViolet else WeirTextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
                 if (post.isPurchased && post.accessKind == "paid") {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -285,9 +301,14 @@ fun PostCard(
                 }
             }
 
-            // Monospace Vault ID / Epoch Stamp
+            // Monospace Vault ID / Digest Stamp
+            val displayTag = if (post.contentDigest.isNotEmpty()) {
+                "sha256:" + post.contentDigest.take(6)
+            } else {
+                post.vaultId.take(10) + "..."
+            }
             Text(
-                text = post.vaultId.take(10) + "...",
+                text = displayTag,
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
                 color = WeirTextMuted

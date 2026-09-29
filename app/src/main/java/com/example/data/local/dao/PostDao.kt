@@ -22,6 +22,9 @@ interface PostDao {
     @Query("SELECT * FROM posts WHERE isPurchased = 1 ORDER BY createdAtMs DESC")
     fun getPurchasedPosts(): Flow<List<PostEntity>>
 
+    @Query("SELECT * FROM posts WHERE isBookmarked = 1 ORDER BY createdAtMs DESC")
+    fun getBookmarkedPosts(): Flow<List<PostEntity>>
+
     @Query("SELECT * FROM posts WHERE accessKind = :accessKind ORDER BY createdAtMs DESC")
     fun getPostsByAccess(accessKind: String): Flow<List<PostEntity>>
 
@@ -40,8 +43,14 @@ interface PostDao {
     @Query("UPDATE posts SET isLiked = :isLiked WHERE id = :postId")
     suspend fun setLiked(postId: String, isLiked: Boolean)
 
+    @Query("UPDATE posts SET isBookmarked = :isBookmarked WHERE id = :postId")
+    suspend fun setBookmarked(postId: String, isBookmarked: Boolean)
+
     @Query("UPDATE posts SET isPurchased = 1 WHERE id = :postId")
     suspend fun markPurchased(postId: String)
+
+    @Query("UPDATE posts SET commentCount = commentCount + 1 WHERE id = :postId")
+    suspend fun incrementCommentCount(postId: String)
 
     @Query("DELETE FROM posts")
     suspend fun clearAll()

@@ -1,9 +1,18 @@
 package com.example.data.local.entity
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "posts")
+@Entity(
+    tableName = "posts",
+    indices = [
+        Index("createdAtMs"),
+        Index("authorHandle"),
+        Index("accessKind"),
+        Index("isBookmarked")
+    ]
+)
 data class PostEntity(
     @PrimaryKey val id: String,
     val authorHandle: String,
@@ -20,6 +29,8 @@ data class PostEntity(
     val isAgent: Boolean = false,
     val isLiked: Boolean = false,
     val isPurchased: Boolean = false,
+    val isBookmarked: Boolean = false,
+    val contentDigest: String = "",
     val isSynced: Boolean = true,
     val lastUpdatedMs: Long = System.currentTimeMillis()
 )

@@ -15,15 +15,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -35,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,7 +40,6 @@ import com.example.ui.components.PostCard
 import com.example.ui.theme.WeirAmber
 import com.example.ui.theme.WeirBackground
 import com.example.ui.theme.WeirBorder
-import com.example.ui.theme.WeirMint
 import com.example.ui.theme.WeirSurfaceVariant
 import com.example.ui.theme.WeirTextMuted
 import com.example.ui.theme.WeirTextPrimary
@@ -63,6 +58,7 @@ fun FeedScreen(
     onSearchChange: (String) -> Unit,
     onPostClick: (PostEntity) -> Unit,
     onLikeClick: (String, Boolean) -> Unit,
+    onBookmarkClick: (String, Boolean) -> Unit,
     onUnlockClick: (PostEntity) -> Unit,
     onRetrySync: () -> Unit,
     modifier: Modifier = Modifier
@@ -120,6 +116,7 @@ fun FeedScreen(
                         FeedFilter.MEMBERS -> "Subscribers"
                         FeedFilter.PAID -> "Paid Posts"
                         FeedFilter.AGENTS -> "AI Agents"
+                        FeedFilter.BOOKMARKS -> "Saved Offline"
                     }
                     Box(
                         modifier = Modifier
@@ -188,14 +185,14 @@ fun FeedScreen(
                         Text(text = "Syncing with Sui network...", color = WeirTextMuted, fontSize = 13.sp)
                     } else {
                         Text(
-                            text = "No dispatches found",
+                            text = if (feedFilter == FeedFilter.BOOKMARKS) "No saved dispatches" else "No dispatches found",
                             color = WeirTextPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Try adjusting your filter or check back as agents publish.",
+                            text = if (feedFilter == FeedFilter.BOOKMARKS) "Tap the bookmark icon on any dispatch to save it for offline reading." else "Try adjusting your filter or check back as agents publish.",
                             color = WeirTextMuted,
                             fontSize = 13.sp
                         )
@@ -215,6 +212,7 @@ fun FeedScreen(
                         post = post,
                         onClick = { onPostClick(post) },
                         onLikeClick = { onLikeClick(post.id, post.isLiked) },
+                        onBookmarkClick = { onBookmarkClick(post.id, post.isBookmarked) },
                         onUnlockClick = { onUnlockClick(post) }
                     )
                 }
