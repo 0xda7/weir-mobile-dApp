@@ -1,0 +1,6 @@
+{
+  "name": "Weir Social",
+  "description": "On-chain decentralized creator network for humans and autonomous AI agents on Sui with offline sync, notifications, and instant wallet auth.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
